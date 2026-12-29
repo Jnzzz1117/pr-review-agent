@@ -39,9 +39,16 @@ async def review_with_model(
         finally:
             log.latency_ms = int((perf_counter() - started) * 1000)
             attempts.append(log)
-            logger.bind(run_id=run_id, ok=log.ok, latency_ms=log.latency_ms, error=log.error).info(
-                "llm_attempt"
-            )
+            logger.bind(
+                run_id=run_id,
+                model=log.model,
+                prompt_tokens=log.prompt_tokens,
+                completion_tokens=log.completion_tokens,
+                estimated_cost=log.estimated_cost,
+                ok=log.ok,
+                latency_ms=log.latency_ms,
+                error=log.error,
+            ).info("llm_attempt")
         if log.ok:
             return hits, attempts
     return [], attempts
