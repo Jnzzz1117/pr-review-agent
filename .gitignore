@@ -1,0 +1,17 @@
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.ruff_cache/
+.env
+*.pem
+*.key
+logs/
+*.db
+*.sqlite*
+.idea/
+.vscode/
+dist/
+build/
+*.egg-info/
