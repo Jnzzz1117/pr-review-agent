@@ -2,6 +2,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 
 from sqlalchemy import (
+    BigInteger,
     DateTime,
     ForeignKey,
     MetaData,
@@ -46,6 +47,9 @@ class ReviewRun(Created, Base):
     model: Mapped[str | None] = mapped_column(String(128))
     duration_ms: Mapped[int] = mapped_column(default=0)
     truncated_count: Mapped[int] = mapped_column(default=0)
+    installation_id: Mapped[int | None] = mapped_column(BigInteger)
+    published_at: Mapped[datetime | None] = mapped_column(DateTime)
+    summary_comment_id: Mapped[int | None] = mapped_column(BigInteger)
     updated_at: Mapped[datetime] = mapped_column(default=utc_now, onupdate=utc_now)
 
 
@@ -69,6 +73,7 @@ class FindingRow(Created, Base):
     confidence: Mapped[float]
     source: Mapped[str] = mapped_column(String(8))
     in_diff: Mapped[bool]
+    github_comment_id: Mapped[int | None] = mapped_column(BigInteger)
 
 
 class Feedback(Created, Base):
@@ -93,3 +98,21 @@ class LLMCallLog(Created, Base):
     ok: Mapped[bool]
     error: Mapped[str | None] = mapped_column(String(128))
     estimated_cost: Mapped[Decimal | None] = mapped_column(Numeric(16, 8))
+
+
+class WebhookDelivery(Base):
+    __tablename__ = "webhook_delivery"
+    __table_args__ = (UniqueConstraint("delivery_id", name="uq_webhook_delivery_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    delivery_id: Mapped[str] = mapped_column(String(128))
+    request_id: Mapped[str] = mapped_column(String(64))
+    event: Mapped[str] = mapped_column(String(64))
+    action: Mapped[str] = mapped_column(String(32))
+    repo_full_name: Mapped[str] = mapped_column(String(256))
+    pr_number: Mapped[int]
+    head_sha: Mapped[str] = mapped_column(String(64))
+    installation_id: Mapped[int] = mapped_column(BigInteger)
+    status: Mapped[str] = mapped_column(String(32), default="received")
+    received_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
+    error: Mapped[str | None] = mapped_column(String(128))
