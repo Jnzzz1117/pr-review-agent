@@ -1,8 +1,8 @@
 # PR 医生 · AI 代码评审 Agent
 
-PR 医生是一款面向 GitHub 上 Python 仓库的代码评审助手，计划在开发者提交 PR 后结合静态检查与大模型分析，把可定位的问题和建议直接发到变更行，并在 PR 中汇总评审结果。
+PR 医生是一款面向 GitHub 上 Python 仓库的代码评审助手，在开发者提交 PR 后结合静态检查与大模型分析，把可定位的问题和建议直接发到变更行，并在 PR 中汇总评审结果。
 
-**当前状态**　阶段 1 已实现，待验收。可以在本地回放 Python PR 样本，获得结构化评审结果。暂不接收 GitHub 事件、不发布评论、不访问模型服务。
+**当前状态**　阶段 2 本地实现完成，真实联调阻塞。阶段 1 已通过 PR #1 合入 main。本机尚未配置 GitHub App 的四个必填项和对应私钥，未确认公网 HTTPS 回调，也没有可用的开放测试 PR。真实 PR 评论、60 秒时限与重投效果尚未验收。
 
 ## 定位与边界
 
@@ -29,8 +29,8 @@ PR 医生是一款面向 GitHub 上 Python 仓库的代码评审助手，计划�
 | 阶段 | 交付目标 | 状态 |
 | --- | --- | --- |
 | 0 | 仓库初始化与全局约束 | 已完成 |
-| 1 | 用 fixture 和 mock 跑通本地 CLI 评审闭环 | 已实现，待验收 |
-| 2 | 接入真实 GitHub App，在 PR 上发布评审 | 未开始 |
+| 1 | 用 fixture 和 mock 跑通本地 CLI 评审闭环 | 已合并 |
+| 2 | 接入真实 GitHub App，在 PR 上发布评审 | 本地实现完成，真实联调阻塞 |
 | 3 | 完成基准评测、CI、容器部署与演示 | 未开始 |
 | 4 | 在隔离沙箱中复现指定问题 | 可选，须另行批准 |
 
@@ -38,7 +38,7 @@ PR 医生是一款面向 GitHub 上 Python 仓库的代码评审助手，计划�
 
 ## 本地启动与验收
 
-以下命令在 Windows PowerShell 7 的项目根目录运行。需要 Python 3.13 和运行中的本机 MySQL 8。阶段 1 无需 Redis、GitHub App、模型服务或 Docker。
+以下命令在 Windows PowerShell 7 的项目根目录运行。需要 Python 3.13 和运行中的本机 MySQL 8。独立回放 CLI 无需 Redis、GitHub App、模型服务或 Docker。
 
 ### 1. 首次准备环境
 
@@ -65,7 +65,7 @@ CREATE DATABASE pr_review CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
 .venv\Scripts\alembic.exe check
 ```
 
-版本为 `0001_local_review (head)`。在 MySQL 执行 `SHOW TABLES FROM pr_review;`，应看到 `review_run`、`finding`、`feedback`、`llm_call_log` 四张业务表，以及 Alembic 的版本表 `alembic_version`。
+版本为 `0002_github_app (head)`。在 MySQL 执行 `SHOW TABLES FROM pr_review;`，应看到 `review_run`、`finding`、`feedback`、`llm_call_log`、`webhook_delivery` 五张业务表，以及 Alembic 的版本表 `alembic_version`。
 
 ### 3. 回放和验证
 
@@ -154,13 +154,100 @@ SELECT COUNT(*) AS model_calls FROM pr_review.llm_call_log;
 | `LLM_MAX_RETRIES` | 1 | 允许 0 或 1 次重试 |
 | `LLM_MAX_COST_PER_PR` | 0.10 | 每次评审的模型预算（美元），0 禁用；离线回放无费用 |
 
+## GitHub App 接入与联调
+
+### 权限与安全边界
+
+1. 在 [GitHub App 设置](https://github.com/settings/apps) 新建或选择由你管理的 App。仓库权限只选 Contents 只读、Pull requests 读写、Metadata 只读。只订阅 Pull request 事件，保留 Webhook 验签。
+2. 将 App 安装到你有权测试的仓库，只选择这一个仓库。记录 App 设置页的 App ID 和安装管理页 URL 末尾的 installation ID，二者不同。
+3. 生成 App 私钥。把 PEM 放在仓库外的受限目录，仅在本机项目根 `.env` 配置路径。Webhook secret 使用随机高强度值，在 GitHub 与本地填写同一个值。任何密钥、私钥、完整请求体和请求签名都不要发到 PR 或终端日志。
+4. 对照 [配置模板](.env.example) 补充本地配置，保留原有数据库地址。配置 `GITHUB_APP_ID`、`GITHUB_INSTALLATION_ID`、`GITHUB_PRIVATE_KEY_PATH`、`GITHUB_WEBHOOK_SECRET`。GitHub API 默认使用官方 HTTPS 地址。不要将含凭据的请求发给不受信任的代理或第三方 API。
+5. 确认 MySQL80 和 Memurai 已运行。API 与 worker 共用 `REDIS_URL` 和 `ARQ_QUEUE_NAME`。默认使用本机 Redis 的 0 号库和独立队列 `pr-review:queue`。Redis 只供可信服务访问，不向公网开放。
+6. 首次联调保留 `LLM_ENABLED=false`，并留空三个模型配置项。CLI 仍仅支持离线模型回放。仅在获准发送 PR 资料和承担费用后，才能在根目录 `.env` 同时设置 `LLM_ENABLED=true`、`LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL` 并重启 worker。不要向公共仓库提交上述真实配置。
+
+### 启动服务
+
+先在项目根安装锁定版本并升级独立库。使用已有阶段 1 环境时无需重新建库。
+
+```powershell
+Get-Service MySQL80, Memurai
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+.venv\Scripts\python.exe -m pip check
+.venv\Scripts\alembic.exe upgrade head
+.venv\Scripts\alembic.exe current
+.venv\Scripts\alembic.exe check
+```
+
+分别在两个 PowerShell 窗口从项目根运行以下命令。第一个窗口启动 API，第二个窗口启动 worker。
+
+```powershell
+.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+```powershell
+.venv\Scripts\arq.exe app.workers.tasks.WorkerSettings
+```
+
+`Invoke-RestMethod http://127.0.0.1:8000/api/v1/health` 应返回 `{"status":"ok"}`。健康检查只说明 HTTP 进程可响应，不能证明队列、GitHub 权限或模型可用。
+
+### 本地签名检查
+
+服务启动后，在第三个 PowerShell 窗口执行。脚本使用同一份原始字节计算签名，只显示状态码。带有效签名的 ping 应返回 200，不触发评审；只改请求体的一个空格应返回 403。
+
+```powershell
+@'
+import hashlib, hmac, uuid
+import httpx
+from app.core.config import Settings
+
+secret = Settings().github_webhook_secret.get_secret_value()
+if not secret:
+    raise SystemExit("Set GITHUB_WEBHOOK_SECRET locally first")
+raw = b'{"zen":"local check"}'
+signature = "sha256=" + hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()
+with httpx.Client(trust_env=False, timeout=5) as client:
+    for body in (raw, raw + b" "):
+        headers = {"X-GitHub-Event": "ping", "X-GitHub-Delivery": str(uuid.uuid4()),
+                   "X-Hub-Signature-256": signature, "Content-Type": "application/json"}
+        reply = client.post("http://127.0.0.1:8000/webhooks/github", content=body, headers=headers)
+        print(reply.status_code)
+'@ | .venv\Scripts\python.exe -
+```
+
+### 真实 PR 验收
+
+1. 用已获批准的 HTTPS 隧道把本机 8000 端口转发到公网。例如已安装 cloudflared 时运行 `cloudflared tunnel --url http://127.0.0.1:8000`。在 GitHub App 设置中启用 Webhook，填入 `https://<公网域名>/webhooks/github`，启用 SSL 校验。临时隧道重启后需核对新域名。
+2. 在授权测试仓库中提交一个包含新增 Python 行的测试 PR，选用无害且能触发 F401 的未使用导入。不要运行该 PR 的代码。记录 GitHub 的 delivery ID 和时间、PR 链接、head SHA、首条行内评论和汇总评论的可见时间。两类评论都应在 60 秒内出现，汇总须显示 `degraded=true`。
+3. 从 App 的 Advanced → Recent Deliveries 核对 202 响应并使用 Redeliver。也可在同一 SHA 上关闭并重开测试 PR。确认没有新增行内或汇总评论，同一版本下的 review_run 和 finding 数量不变。无缺陷的 PR 应只有一条汇总。
+4. 在独立库核对以下查询结果。发布结束后 `status` 仍为 `completed`，`published_at` 和 `summary_comment_id` 有值。行内候选应有 `github_comment_id`，只有汇总的发现应为空。关闭模型时该 run 没有调用记录。
+5. 验收后在各自窗口按 Ctrl+C 关闭隧道、worker 和 API。移除临时回调地址或停用不再使用的 Webhook。
+
+```sql
+SELECT delivery_id, status, error, received_at FROM pr_review.webhook_delivery ORDER BY id DESC LIMIT 10;
+SELECT id, repo_full_name, pr_number, head_sha, status, degraded, published_at, summary_comment_id
+FROM pr_review.review_run ORDER BY id DESC LIMIT 10;
+SELECT review_run_id, file_path, line, in_diff, github_comment_id
+FROM pr_review.finding ORDER BY id DESC LIMIT 20;
+SELECT review_run_id, model, prompt_tokens, completion_tokens, estimated_cost, latency_ms, ok, error
+FROM pr_review.llm_call_log ORDER BY id DESC LIMIT 10;
+```
+
+### 日志与故障排查
+
+- 先用 `delivery_id` 关联请求和任务，再用 `run_id` 核对扫描、模型调用与评论。时间字段以 UTC 存储。日志不应包含凭据、完整请求、提示词或模型响应。
+- 403 时核对两端 secret 和转发前后的原始字节。400 时核对 delivery 头、JSON 与必填字段。413 时检查 `WEBHOOK_MAX_BODY_BYTES`，默认 2 MiB。
+- 503 时核对服务配置、Memurai、数据库迁移和 Redis 连接。恢复后检查投递记录并按需重新投递。202 只表示事件已受理，不代表评论已发布。
+- `stale` 表示 PR 已更新。确认新 SHA 的 synchronize 事件到达。失败任务检查安装范围、私钥路径、App 权限和 worker 日志；若任务重试耗尽，可在同一 SHA 上重新打开测试 PR 触发新投递。不要手动删除评审记录。
+- 模型单价以美元每百万 token 计，输入和输出单价分别取自 `LLM_INPUT_COST_PER_1M_TOKENS`、`LLM_OUTPUT_COST_PER_1M_TOKENS`。价格留空或为 0 时不估价。缺少价格或用量时不能确定实际费用，应同时在服务提供方配置支出限制。
+
 ## 目录结构
 
 | 路径 | 职责 |
 | --- | --- |
 | `app/cli.py`、`app/core/` | 入口、日志与配置 |
+| `app/main.py`、`app/api/`、`app/workers/` | ASGI 生命周期、Webhook、健康检查与 Arq 评审任务 |
 | `app/schemas/`、`app/services/` | 数据校验、diff 解析、扫描、提示词与评审编排 |
-| `app/integrations/` | 可替换的模型接口与离线客户端 |
+| `app/integrations/` | GitHub App 认证与 API、真实与离线模型客户端 |
 | `app/db/` | 同步数据库连接、ORM 模型与 Alembic 迁移 |
 | `tests/fixtures/`、`tests/unit/` | 可回放的样本与隔离测试 |
 | `docs/` | 路线图与取舍记录 |

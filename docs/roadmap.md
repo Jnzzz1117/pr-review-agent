@@ -4,7 +4,7 @@
 
 ## 阶段 1 · 本地闭环
 
-**状态**　已实现，待验收。复现步骤见 [README](../README.md#本地启动与验收)。
+**状态**　已通过 PR #1 合入 main。复现步骤见 [README](../README.md#本地启动与验收)。
 
 **目标**　通过 CLI 回放本地 PR 样本，串联 diff 解析、过滤、上下文装配、ruff 与 bandit 扫描、模拟模型评审、结果校验和持久化。
 
@@ -18,6 +18,8 @@
 - `ruff check` 通过，`pytest -q` 至少 20 条测试全部通过，外部接口全部使用 mock。
 
 ## 阶段 2 · GitHub App 接入
+
+**状态**　本地实现完成，真实联调阻塞。尚缺本地 App ID、私钥路径及私钥文件、Webhook secret、安装 ID，未确认公网 HTTPS 回调和已安装 App 的开放测试 PR。真实评论、60 秒时限及重投去重待验证。
 
 **目标**　将真实 Pull request 事件交给后台 worker 评审，向原 PR 发布行内与汇总评论。App 只申请 Contents 只读、Pull requests 读写和 Metadata 只读权限。
 
