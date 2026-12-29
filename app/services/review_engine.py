@@ -67,7 +67,12 @@ def _evaluate(
 
 
 def review(
-    fixture: Fixture, settings: Settings, db: Session, client: LLMClient | None = None
+    fixture: Fixture,
+    settings: Settings,
+    db: Session,
+    client: LLMClient | None = None,
+    *,
+    installation_id: int | None = None,
 ) -> dict:
     """Use one transaction per head, publishing only complete snapshots to readers."""
     started = perf_counter()
@@ -83,7 +88,7 @@ def review(
             if existing is not None:
                 logger.bind(run_id=existing.id).info("replay")
                 return _result(db, existing)
-            run = ReviewRun(**key)
+            run = ReviewRun(**key, installation_id=installation_id)
             db.add(run)
             db.flush()  # Claim the unique head before starting any scan or model call.
             _evaluate(db, run, fixture, settings, client)
