@@ -35,3 +35,9 @@ Python 的 ruff 和 bandit 提供明确的规则与可复现的静态结果。�
 错误行号可能导致发布失败，重复评论会淹没重点。只有 diff 中新增或修改的行可以收到行内评论，其余发现进入汇总。同一文件、行号和类别只保留最高严重级，按 blocker、major、minor 排序，默认每个 PR 最多保留 5 条有效评论。汇总说明截断情况。
 
 即使只是安装依赖或运行测试，也可能触发贡献者控制的脚本。阶段 0–3 禁止检出或运行 PR 代码，接受部分运行时问题无法验证的限制。阶段 4 需另行批准，并独立验收隔离、只读挂载、断网和超时终止。
+
+## 7. 阶段 1 的依赖与隔离
+
+在项目根的 Python 3.13 虚拟环境中安装，requirements.txt 锁定直接和传递依赖的版本。Pydantic v2 校验 fixture 与模型返回值，pydantic-settings 从环境或根目录 .env 读取配置。SQLAlchemy 2.0 负责同步事务，PyMySQL 连接 MySQL 8，启用其 rsa 可选依赖 cryptography，以支持 caching_sha2_password 在本机非 TLS 连接上缓存未命中时的完整认证。Alembic 管理独立库的版本。
+
+httpx 只用于离线 MockTransport，loguru 将结构化事件写入标准错误。ruff 和 bandit 同时负责静态评审，ruff 还检查项目本身，pytest 跑隔离测试。阶段 1 不安装 Web 服务、队列或编排框架。
