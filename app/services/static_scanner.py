@@ -92,11 +92,11 @@ def scan(fixture: Fixture, timeout: float) -> list[Finding]:
             (root / "change.py").write_text(file.content, encoding="utf-8", newline="")
             ruff = _run(
                 "ruff",
-                ["check", "--output-format", "json", "--isolated", "--no-cache"],
+                ["check", "--output-format", "json", "--isolated", "--no-cache", "--ignore-noqa"],
                 root,
                 timeout,
             )
-            bandit = _run("bandit", ["-f", "json"], root, timeout)
+            bandit = _run("bandit", ["-f", "json", "--ignore-nosec"], root, timeout)
         results.extend(_ruff(file.filename, item) for item in ruff)
         results.extend(_bandit(file.filename, item) for item in bandit)
     return results

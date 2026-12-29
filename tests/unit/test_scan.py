@@ -86,3 +86,17 @@ def test_failed_scanner_is_not_clean(clean, monkeypatch):
     monkeypatch.setattr(subprocess, "run", failed)
     with pytest.raises(ScanError):
         scan(clean, 30)
+
+
+def test_comments_cannot_suppress_inspection(defective):
+    defective.files[0].content = "import os  # noqa: F401\nvalue = eval('1')  # nosec B307\n"
+    assert [(hit.title, hit.line) for hit in scan(defective, 30)] == [
+        ("ruff I001", 1),
+        ("ruff F401", 1),
+        ("bandit B307", 2),
+    ]
+
+
+def test_no_extra_line_after_final_newline():
+    with pytest.raises(ValueError, match="content"):
+        added_lines("@@ -1,0 +2 @@\n+\n", "a\n")

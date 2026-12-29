@@ -8,7 +8,11 @@ HEADER = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@.*$")
 def added_lines(patch: str, content: str | None = None) -> set[int]:
     """Track the new side of each hunk. Reject truncated or misaligned patches."""
     changed = set()
-    lines = content.replace("\r\n", "\n").split("\n") if content is not None else None
+    lines = None
+    if content is not None:
+        lines = content.replace("\r\n", "\n").split("\n")
+        if lines[-1] == "":
+            lines.pop()  # A final newline is not an additional addressable line.
     old_left = new_left = 0
     row = 0
     in_hunk = False
