@@ -4,6 +4,7 @@ from typing import Protocol
 
 import httpx
 
+from app.core.config import Settings
 from app.services.context_builder import Prompt
 
 
@@ -45,3 +46,73 @@ class OfflineLLMClient:
         return ModelReply(
             response.json()["choices"][0]["message"]["content"], estimated_cost=Decimal(0)
         )
+
+
+class OpenAICompatibleClient:
+    """One HTTP client per attempt, so connections never span worker thread event loops."""
+
+    def __init__(self, settings: Settings, *, transport: httpx.AsyncBaseTransport | None = None):
+        self.settings = settings
+        self.transport = transport
+
+    @staticmethod
+    def _tokens(value: object) -> int | None:
+        return value if type(value) is int and 0 <= value < 2**31 else None
+
+    async def complete(self, prompt: Prompt, *, model: str, budget: Decimal) -> ModelReply:
+        settings = self.settings
+        if not settings.llm_configured or not settings.llm_enabled or budget <= 0:
+            raise ValueError("Model disabled or missing configuration")
+        base = httpx.URL(settings.llm_base_url)
+        if (
+            (
+                base.scheme != "https"
+                and not (base.scheme == "http" and base.host in {"127.0.0.1", "localhost", "::1"})
+            )
+            or base.userinfo
+            or base.query
+            or base.fragment
+        ):
+            raise ValueError("Invalid model endpoint")
+        path = base.path.rstrip("/")
+        if not path.endswith("/chat/completions"):
+            path += "/chat/completions"
+        input_price = settings.llm_input_cost_per_1m_tokens
+        output_price = settings.llm_output_cost_per_1m_tokens
+        limit = settings.llm_max_output_tokens
+        if output_price:
+            limit = min(limit, int(budget * 1_000_000 / output_price))
+            if limit < 1:
+                raise ValueError("Insufficient output budget")
+        payload = {
+            "model": model,
+            "max_tokens": limit,
+            "messages": [
+                {"role": "system", "content": prompt.system},
+                {"role": "user", "content": prompt.user},
+            ],
+        }
+        async with httpx.AsyncClient(
+            transport=self.transport,
+            timeout=settings.llm_timeout_seconds,
+            follow_redirects=False,
+        ) as client:
+            response = await client.post(
+                base.copy_with(path=path),
+                headers={"Authorization": "Bearer " + settings.llm_api_key.get_secret_value()},
+                json=payload,
+            )
+            response.raise_for_status()
+            data = response.json()
+        usage = data.get("usage") or {}
+        n_in = self._tokens(usage.get("prompt_tokens"))
+        n_out = self._tokens(usage.get("completion_tokens"))
+        cost = None
+        if input_price and output_price and n_in is not None and n_out is not None:
+            cost = (input_price * n_in + output_price * n_out) / 1_000_000
+        # Keep reported usage even when the envelope has no valid message to validate.
+        try:
+            content = data["choices"][0]["message"]["content"]
+        except (IndexError, KeyError, TypeError):
+            content = None
+        return ModelReply(content if isinstance(content, str) else "", n_in, n_out, cost)
