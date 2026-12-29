@@ -18,6 +18,15 @@ def isolate(monkeypatch):
     def reject(*args, **kwargs):
         pytest.fail("Tests must not connect to MySQL or the network")
 
+    # On Windows asyncio uses a private loopback socket pair for its own wakeup pipe.
+    socketpair, connect = socket.socketpair, socket.socket.connect
+
+    def wakeup_pair(*args, **kwargs):
+        with monkeypatch.context() as local:
+            local.setattr(socket.socket, "connect", connect)
+            return socketpair(*args, **kwargs)
+
+    monkeypatch.setattr(socket, "socketpair", wakeup_pair)
     monkeypatch.setattr(pymysql, "connect", reject)
     monkeypatch.setattr(socket, "create_connection", reject)
     monkeypatch.setattr(socket.socket, "connect", reject)
