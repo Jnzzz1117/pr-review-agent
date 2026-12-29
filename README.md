@@ -2,7 +2,7 @@
 
 PR 医生是一款面向 GitHub 上 Python 仓库的代码评审助手，在开发者提交 PR 后结合静态检查与大模型分析，把可定位的问题和建议直接发到变更行，并在 PR 中汇总评审结果。
 
-**当前状态**　阶段 2 本地实现完成，真实联调阻塞。阶段 1 已通过 PR #1 合入 main。本机尚未配置 GitHub App 的四个必填项和对应私钥，未确认公网 HTTPS 回调，也没有可用的开放测试 PR。真实 PR 评论、60 秒时限与重投效果尚未验收。
+**当前状态**　阶段 2 已实现，待验收。阶段 1 已通过 PR #1 合入 main。[真实 PR 联调记录](#真实-pr-联调记录)包含行内评论、汇总评论和重复投递结果。本次关闭 LLM，只运行静态检查。
 
 ## 定位与边界
 
@@ -30,7 +30,7 @@ PR 医生是一款面向 GitHub 上 Python 仓库的代码评审助手，在开�
 | --- | --- | --- |
 | 0 | 仓库初始化与全局约束 | 已完成 |
 | 1 | 用 fixture 和 mock 跑通本地 CLI 评审闭环 | 已合并 |
-| 2 | 接入真实 GitHub App，在 PR 上发布评审 | 本地实现完成，真实联调阻塞 |
+| 2 | 接入真实 GitHub App，在 PR 上发布评审 | 已实现，待验收 |
 | 3 | 完成基准评测、CI、容器部署与演示 | 未开始 |
 | 4 | 在隔离沙箱中复现指定问题 | 可选，须另行批准 |
 
@@ -160,7 +160,7 @@ SELECT COUNT(*) AS model_calls FROM pr_review.llm_call_log;
 
 1. 在 [GitHub App 设置](https://github.com/settings/apps) 新建或选择由你管理的 App。仓库权限只选 Contents 只读、Pull requests 读写、Metadata 只读。只订阅 Pull request 事件，保留 Webhook 验签。
 2. 将 App 安装到你有权测试的仓库，只选择这一个仓库。记录 App 设置页的 App ID 和安装管理页 URL 末尾的 installation ID，二者不同。
-3. 生成 App 私钥。把 PEM 放在仓库外的受限目录，仅在本机项目根 `.env` 配置路径。Webhook secret 使用随机高强度值，在 GitHub 与本地填写同一个值。任何密钥、私钥、完整请求体和请求签名都不要发到 PR 或终端日志。
+3. 生成 App 私钥。把 PEM 放在仅当前用户可读且不受 Git 跟踪的受限目录，仅在本机项目根 `.env` 配置路径。Webhook secret 使用随机高强度值，在 GitHub 与本地填写同一个值。任何密钥、私钥、完整请求体和请求签名都不要发到 PR 或终端日志。
 4. 对照 [配置模板](.env.example) 补充本地配置，保留原有数据库地址。配置 `GITHUB_APP_ID`、`GITHUB_INSTALLATION_ID`、`GITHUB_PRIVATE_KEY_PATH`、`GITHUB_WEBHOOK_SECRET`。GitHub API 默认使用官方 HTTPS 地址。不要将含凭据的请求发给不受信任的代理或第三方 API。
 5. 确认 MySQL80 和 Memurai 已运行。API 与 worker 共用 `REDIS_URL` 和 `ARQ_QUEUE_NAME`。默认使用本机 Redis 的 0 号库和独立队列 `pr-review:queue`。Redis 只供可信服务访问，不向公网开放。
 6. 首次联调保留 `LLM_ENABLED=false`，并留空三个模型配置项。CLI 仍仅支持离线模型回放。仅在获准发送 PR 资料和承担费用后，才能在根目录 `.env` 同时设置 `LLM_ENABLED=true`、`LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL` 并重启 worker。不要向公共仓库提交上述真实配置。
@@ -216,7 +216,7 @@ with httpx.Client(trust_env=False, timeout=5) as client:
 
 ### 真实 PR 验收
 
-1. 用已获批准的 HTTPS 隧道把本机 8000 端口转发到公网。例如已安装 cloudflared 时运行 `cloudflared tunnel --url http://127.0.0.1:8000`。在 GitHub App 设置中启用 Webhook，填入 `https://<公网域名>/webhooks/github`，启用 SSL 校验。临时隧道重启后需核对新域名。
+1. 用已获批准的 HTTPS 隧道把本机 8000 端口转发到公网。例如在本机项目虚拟环境中放置 cloudflared 后运行 `.venv\Scripts\cloudflared.exe tunnel --no-autoupdate --protocol http2 --url http://127.0.0.1:8000`。在 GitHub App 设置中启用 Webhook，填入 `https://<公网域名>/webhooks/github`，启用 SSL 校验。临时隧道重启后需核对新域名。
 2. 在授权测试仓库中提交一个包含新增 Python 行的测试 PR，选用无害且能触发 F401 的未使用导入。不要运行该 PR 的代码。记录 GitHub 的 delivery ID 和时间、PR 链接、head SHA、首条行内评论和汇总评论的可见时间。两类评论都应在 60 秒内出现，汇总须显示 `degraded=true`。
 3. 从 App 的 Advanced → Recent Deliveries 核对 202 响应并使用 Redeliver。也可在同一 SHA 上关闭并重开测试 PR。确认没有新增行内或汇总评论，同一版本下的 review_run 和 finding 数量不变。无缺陷的 PR 应只有一条汇总。
 4. 在独立库核对以下查询结果。发布结束后 `status` 仍为 `completed`，`published_at` 和 `summary_comment_id` 有值。行内候选应有 `github_comment_id`，只有汇总的发现应为空。关闭模型时该 run 没有调用记录。
@@ -231,6 +231,20 @@ FROM pr_review.finding ORDER BY id DESC LIMIT 20;
 SELECT review_run_id, model, prompt_tokens, completion_tokens, estimated_cost, latency_ms, ok, error
 FROM pr_review.llm_call_log ORDER BY id DESC LIMIT 10;
 ```
+
+### 真实 PR 联调记录
+
+2026-12-29 在[测试 PR #2](https://github.com/Jnzzz1117/pr-review-agent/pull/2) 验证 GitHub App、HTTPS 回调、Memurai、Arq 和 MySQL。全程关闭 LLM。以下时间均为 UTC，GitHub 评论时间精确到秒。
+
+| 环节 | 实测结果 |
+| --- | --- |
+| `pull_request.opened` | GitHub 在 12:11:18.214 投递，接口返回 202 |
+| [行内评论](https://github.com/Jnzzz1117/pr-review-agent/pull/2#discussion_r5085596072) | 12:11:23，约 5 秒。新文件第 1 行的未使用导入触发 ruff F401，级别 minor |
+| [汇总评论](https://github.com/Jnzzz1117/pr-review-agent/pull/2#issuecomment-8185037535) | 12:11:25，约 7 秒。共 1 条发现，`degraded=true`，评审引擎耗时 428 ms，截断 0 条 |
+| 验签与重投 | 有效签名 ping 返回 200，篡改签名返回 403。GitHub 重投原事件，再用新 delivery ID 签名回放同一 SHA 两次，均返回 202 |
+| 重投后核对 | 同一版本仍为 1 条评审、1 条发现、0 条模型调用。2 个不同的 delivery 均已处理，行内与汇总评论的 ID 和隐藏标记均未变 |
+
+本次使用临时 Cloudflare Tunnel。再次联调时须先启动服务与隧道，核对新的回调地址，再启用投递。真实模型用量与计费未在本次联调中验证，自动化测试通过模拟响应验证用量解析和费用计算。
 
 ### 日志与故障排查
 

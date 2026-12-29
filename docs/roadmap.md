@@ -19,7 +19,7 @@
 
 ## 阶段 2 · GitHub App 接入
 
-**状态**　本地实现完成，真实联调阻塞。尚缺本地 App ID、私钥路径及私钥文件、Webhook secret、安装 ID，未确认公网 HTTPS 回调和已安装 App 的开放测试 PR。真实评论、60 秒时限及重投去重待验证。
+**状态**　已实现，待验收。[真实 PR 联调记录](../README.md#真实-pr-联调记录)显示，关闭 LLM 时约 7 秒内发出行内与汇总评论，重复投递未新增评审、发现或评论。模型用量和费用仅通过模拟响应验证。
 
 **目标**　将真实 Pull request 事件交给后台 worker 评审，向原 PR 发布行内与汇总评论。App 只申请 Contents 只读、Pull requests 读写和 Metadata 只读权限。
 
