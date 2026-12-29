@@ -1,0 +1,67 @@
+name: pr-review-agent
+
+# Public local demo values only. No host env_file, credentials or database ports.
+x-app: &app
+  build: .
+  environment:
+    COMPOSE_DEMO: "true"
+    DATABASE_URL: "mysql+pymysql://review_demo:demo-only@mysql:3306/pr_review?charset=utf8mb4"
+    REDIS_URL: redis://redis:6379/0
+    LLM_ENABLED: "false"
+
+x-ready: &ready
+  migrate:
+    condition: service_completed_successfully
+  redis:
+    condition: service_healthy
+
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: pr_review
+      MYSQL_USER: review_demo
+      MYSQL_PASSWORD: demo-only
+      MYSQL_ROOT_PASSWORD: demo-root-only
+    volumes:
+      - review-db:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_PASSWORD mysql -h 127.0.0.1 -u review_demo pr_review -e 'SELECT 1'"]
+      interval: 5s
+      timeout: 4s
+      retries: 24
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+  migrate:
+    <<: *app
+    depends_on:
+      mysql:
+        condition: service_healthy
+    command: ["alembic", "upgrade", "head"]
+  api:
+    <<: *app
+    depends_on: *ready
+    ports:
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+  worker:
+    <<: *app
+    depends_on: *ready
+    command: ["arq", "app.workers.tasks.WorkerSettings"]
+    healthcheck:
+      test: ["CMD", "arq", "--check", "app.workers.tasks.WorkerSettings"]
+      interval: 15s
+      timeout: 8s
+      retries: 6
+
+volumes:
+  review-db:

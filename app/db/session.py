@@ -9,7 +9,7 @@ def mysql_engine(settings: Settings) -> Engine:
         url = make_url(settings.database_url.get_secret_value())
         valid = (
             url.drivername == "mysql+pymysql"
-            and url.host == "127.0.0.1"
+            and url.host == ("mysql" if settings.compose_demo else "127.0.0.1")
             and url.port in (None, 3306)
             and url.database == "pr_review"
             and dict(url.query) in ({}, {"charset": "utf8mb4"})
@@ -17,5 +17,5 @@ def mysql_engine(settings: Settings) -> Engine:
     except (ArgumentError, ValueError):
         valid = False
     if not valid:
-        raise ValueError("DATABASE_URL 必须指向本机 MySQL 的 pr_review 库")
+        raise ValueError("DATABASE_URL 必须指向当前环境指定的 MySQL 主机与 pr_review 库")
     return create_engine(url, hide_parameters=True, connect_args={"charset": "utf8mb4"})

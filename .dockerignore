@@ -1,0 +1,13 @@
+**
+!requirements.txt
+!alembic.ini
+!app/
+!app/**/*.py
+!tests/
+!tests/fixtures/
+!tests/fixtures/*.json
+**/__pycache__/
+**/.env*
+**/.local-credentials/
+**/*.pem
+**/*.key

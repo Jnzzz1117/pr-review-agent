@@ -201,3 +201,10 @@ def test_different_delivery_same_version_coalesces_while_queued(api):
     assert send(api).json()["status"] == "queued"
     assert send(api, delivery="second").json()["status"] == "coalesced"
     assert len(api[1].calls) == 1
+
+
+def test_compose_demo_refuses_even_signed_webhooks(api, settings):
+    settings.compose_demo = True
+    assert send(api, event="health").status_code == 200
+    assert send(api).status_code == 503
+    assert not api[1].calls
