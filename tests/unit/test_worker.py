@@ -315,3 +315,61 @@ def test_publish_error_keeps_status_without_exposing_http_details(ctx, monkeypat
         assert db.scalars(select(WebhookDelivery.error)).one() == "GitHubError(403)"
         assert not db.scalars(select(ReviewRun.published_at)).one()
         assert all(db.scalars(select(FindingRow.github_comment_id)))
+
+
+@pytest.mark.parametrize(
+    ("limit", "expected_lines", "truncated"),
+    [(0, [], 3), (1, [5], 2), (2, [5, 4], 1), (5, [5, 4, 4], 0)],
+)
+def test_publish_deduplicates_before_cap_and_excludes_context(
+    ctx, limit, expected_lines, truncated
+):
+    github = ctx["github"]
+    file = github.fixture.files[0]
+    file.status = "modified"
+    file.patch = (
+        "@@ -1,5 +1,5 @@\n import os\n \n \n-def parse(raw):\n-    return raw\n"
+        "+def parse_value(raw):\n+    return eval(raw)\n"
+    )
+
+    def hit(line, category, severity, title):
+        return dict(
+            file_path=file.filename,
+            line=line,
+            category=category,
+            severity=severity,
+            title=title,
+            body="check",
+            suggestion="revise",
+            confidence=0.9,
+        )
+
+    replies = [
+        hit(4, "style", "minor", "style note"),
+        hit(4, "bug", "major", "guard"),
+        hit(4, "bug", "minor", "duplicate"),
+        hit(5, "security", "minor", "weaker"),
+        hit(5, "security", "blocker", "critical"),
+        hit(1, "maintainability", "major", "context only"),
+    ]
+    enable_fake(ctx, json.dumps(replies))
+    ctx["settings"].max_comments_per_pr = limit
+    assert asyncio.run(tasks.review_pr(ctx, "first")) == "completed"
+    assert [comment["line"] for comment in github.inline] == expected_lines
+    assert all(c["side"] == "RIGHT" and c["path"] == file.filename for c in github.inline)
+    for comment, expected in zip(
+        github.inline, ["critical", "guard", "style note"][:limit], strict=True
+    ):
+        assert expected in comment["body"]
+    [summary] = github.summary
+    assert "context only" in summary["body"] and f"truncated_count={truncated}" in summary["body"]
+    with ctx["sessions"]() as db:
+        run = db.scalars(select(ReviewRun)).one()
+        rows = db.scalars(select(FindingRow).order_by(FindingRow.id)).all()
+        assert run.truncated_count == truncated
+        assert len(rows) == len(expected_lines) + 1
+        assert [row.title for row in rows if not row.in_diff] == ["context only"]
+        assert all(bool(row.github_comment_id) == row.in_diff for row in rows)
+        assert [row.severity for row in rows if row.in_diff] == ["blocker", "major", "minor"][
+            :limit
+        ]
