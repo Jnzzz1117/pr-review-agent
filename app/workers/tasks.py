@@ -37,6 +37,8 @@ def _mark(sessions, delivery_id: str, status: str, error: str | None = None) -> 
 def _process(ctx: dict, delivery_id: str, cancelled: Event, trace: dict) -> str:
     sessions = ctx["sessions"]
     settings = ctx["settings"]
+    if settings.compose_demo:
+        raise RuntimeError("GitHub is disabled in the Compose demo")
     github = ctx["github"]
     with sessions() as db:
         job = db.scalar(select(WebhookDelivery).filter_by(delivery_id=delivery_id))
@@ -143,27 +145,31 @@ def _authorized_model(settings: Settings) -> bool:
 async def startup(ctx: dict) -> None:
     configure_logging()
     settings = Settings()
-    if not (
+    if not settings.compose_demo and not (
         settings.github_app_id
         and settings.github_installation_id
         and settings.github_private_key_path
         and settings.github_webhook_secret.get_secret_value()
     ):
         raise RuntimeError("Missing GitHub App configuration. Check GITHUB_* in the project .env.")
-    github = HttpGitHubClient(settings)
+    github = None if settings.compose_demo else HttpGitHubClient(settings)
     engine = mysql_engine(settings)
     ctx.update(
         settings=settings,
         github=github,
         engine=engine,
         sessions=sessionmaker(engine),
-        llm=OpenAICompatibleClient(settings) if _authorized_model(settings) else None,
+        llm=(
+            OpenAICompatibleClient(settings)
+            if not settings.compose_demo and _authorized_model(settings)
+            else None
+        ),
     )
     logger.bind(model_enabled=ctx["llm"] is not None).info("worker_started")
 
 
 async def shutdown(ctx: dict) -> None:
-    if "github" in ctx:
+    if ctx.get("github") is not None:
         ctx["github"].close()
     if "engine" in ctx:
         ctx["engine"].dispose()

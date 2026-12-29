@@ -1,0 +1,48 @@
+{"id":"eval_text","response":[{"file_path":"eval_text.py","line":2,"category":"security","severity":"major","title":"动态求值","body":"输入文本被解释为表达式。","suggestion":"按输入格式解析数据。","confidence":0.8}]}
+{"id":"exec_text","response":[{"file_path":"exec_text.py","line":2,"category":"security","severity":"blocker","title":"动态执行","body":"外部规则可以改变程序行为。","suggestion":"改用声明式规则。","confidence":0.8}]}
+{"id":"pickle_blob","response":[{"file_path":"pickle_blob.py","line":5,"category":"security","severity":"major","title":"不受信任的二进制对象","body":"加载时可能还原任意对象。","suggestion":"使用结构化数据格式并验证字段。","confidence":0.8}]}
+{"id":"unsafe_yaml","response":[{"file_path":"unsafe_yaml.py","line":5,"category":"security","severity":"major","title":"加载器未限定","body":"外部文档应只允许基本数据类型。","suggestion":"选择安全的加载器。","confidence":0.8}]}
+{"id":"temp_name","response":[]}
+{"id":"assert_access","response":[{"file_path":"assert_access.py","line":2,"category":"security","severity":"minor","title":"断言会被移除","body":"优化模式下权限断言会失效。","suggestion":"显式拒绝未授权调用。","confidence":0.8}]}
+{"id":"bind_all","response":[]}
+{"id":"unverified_tls","response":[{"file_path":"unverified_tls.py","line":5,"category":"security","severity":"major","title":"跳过证书检查","body":"无法确认服务器身份。","suggestion":"采用默认 TLS 校验。","confidence":0.8}]}
+{"id":"undefined_name","response":[{"file_path":"undefined_name.py","line":2,"category":"bug","severity":"major","title":"名称拼写有误","body":"返回中引用了未定义的名称。","suggestion":"改用参数 value。","confidence":0.8}]}
+{"id":"duplicate_key","response":[{"file_path":"duplicate_key.py","line":2,"category":"bug","severity":"major","title":"重复字典键","body":"两个选项被折叠为一个。","suggestion":"使用不同的键。","confidence":0.8}]}
+{"id":"local_before_set","response":[]}
+{"id":"tuple_guard","response":[{"file_path":"tuple_guard.py","line":2,"category":"bug","severity":"major","title":"条件恒真","body":"非空元组的布尔值总为真。","suggestion":"按业务要求组合两个条件。","confidence":0.8}]}
+{"id":"wrong_identity","response":[{"file_path":"wrong_identity.py","line":2,"category":"bug","severity":"major","title":"字符串比较不可靠","body":"不同对象也可能持有相同内容。","suggestion":"使用值比较。","confidence":0.8}]}
+{"id":"last_item","response":[{"file_path":"last_item.py","line":2,"category":"bug","severity":"major","title":"索引越界","body":"列表长度超出最后一个可用索引。","suggestion":"先检查空列表，再使用负索引。","confidence":0.8}]}
+{"id":"empty_mean","response":[{"file_path":"empty_mean.py","line":2,"category":"bug","severity":"major","title":"空序列除零","body":"分母可能是零。","suggestion":"处理空序列的返回值。","confidence":0.8}]}
+{"id":"bad_discount","response":[{"file_path":"bad_discount.py","line":2,"category":"bug","severity":"major","title":"算出了折扣金额","body":"函数名表示应返回折后价格。","suggestion":"按剩余比例计算总价。","confidence":0.8}]}
+{"id":"ambiguous_name","response":[{"file_path":"ambiguous_name.py","line":2,"category":"style","severity":"minor","title":"变量名易混淆","body":"单字母看起来像数字。","suggestion":"命名为 size。","confidence":0.8}]}
+{"id":"single_line_if","response":[{"file_path":"single_line_if.py","line":2,"category":"style","severity":"minor","title":"分支与动作挤在一行","body":"条件主体不够突出。","suggestion":"将 return 单独缩进。","confidence":0.8}]}
+{"id":"semicolon","response":[]}
+{"id":"lambda_assign","response":[]}
+{"id":"none_compare","response":[{"file_path":"none_compare.py","line":2,"category":"style","severity":"minor","title":"空值比较","body":"相等运算可能被重载。","suggestion":"使用 is None。","confidence":0.8}]}
+{"id":"bool_compare","response":[]}
+{"id":"not_in","response":[]}
+{"id":"imports","response":[{"file_path":"imports.py","line":1,"category":"style","severity":"minor","title":"多个导入写在一起","body":"修改单一依赖会影响同一行的其他导入。","suggestion":"为每个模块单列导入。","confidence":0.8}]}
+{"id":"unused_path","response":[{"file_path":"unused_path.py","line":1,"category":"maintainability","severity":"minor","title":"未使用的模块","body":"函数只使用字符串常量。","suggestion":"删除无关导入。","confidence":0.8}]}
+{"id":"unused_date","response":[]}
+{"id":"unused_alias","response":[{"file_path":"unused_alias.py","line":1,"category":"maintainability","severity":"minor","title":"无用别名","body":"col 没有被引用。","suggestion":"移除这条导入。","confidence":0.8}]}
+{"id":"unused_math","response":[]}
+{"id":"duplicate_branch","response":[{"file_path":"duplicate_branch.py","line":2,"category":"maintainability","severity":"minor","title":"分支重复","body":"两条路径返回相同结果。","suggestion":"合并分支并检查 short 的用途。","confidence":0.8}]}
+{"id":"magic_factor","response":[]}
+{"id":"repeated_trim","response":[{"file_path":"repeated_trim.py","line":2,"category":"maintainability","severity":"minor","title":"重复规范化文本","body":"第二次条件检查再次计算相同的字符串。","suggestion":"先保存标准化结果。","confidence":0.8}]}
+{"id":"redundant_copy","response":[{"file_path":"redundant_copy.py","line":2,"category":"maintainability","severity":"minor","title":"多余的列表复制","body":"连续创建了两个列表。","suggestion":"只保留第一层复制。","confidence":0.8}]}
+{"id":"safe_number","response":[]}
+{"id":"safe_json","response":[]}
+{"id":"safe_bind","response":[]}
+{"id":"safe_context","response":[]}
+{"id":"safe_last","response":[{"file_path":"safe_last.py","line":2,"category":"bug","severity":"major","title":"可能访问空序列","body":"最后一项可能不存在。","suggestion":"在索引前检查序列长度。","confidence":0.8}]}
+{"id":"safe_mean","response":[]}
+{"id":"safe_price","response":[]}
+{"id":"safe_compare","response":[]}
+{"id":"clear_name","response":[]}
+{"id":"guard_clause","response":[]}
+{"id":"none_identity","response":[]}
+{"id":"membership","response":[]}
+{"id":"used_import","response":[]}
+{"id":"normalized","response":[]}
+{"id":"one_copy","response":[{"file_path":"one_copy.py","line":2,"category":"maintainability","severity":"minor","title":"不需要复制","body":"创建了额外的列表。","suggestion":"直接返回参数。","confidence":0.8}]}
+{"id":"named_factor","response":[]}

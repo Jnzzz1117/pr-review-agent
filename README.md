@@ -2,7 +2,7 @@
 
 PR 医生是一款面向 GitHub 上 Python 仓库的代码评审助手，在开发者提交 PR 后结合静态检查与大模型分析，把可定位的问题和建议直接发到变更行，并在 PR 中汇总评审结果。
 
-**当前状态**　阶段 2 已实现，待验收。阶段 1 已通过 PR #1 合入 main。[真实 PR 联调记录](#真实-pr-联调记录)包含行内评论、汇总评论和重复投递结果。本次关闭 LLM，只运行静态检查。
+**当前状态**　阶段 3 已实现，待验收。阶段 2 已完成，合并提交 [5d1e060](https://github.com/Jnzzz1117/pr-review-agent/commit/5d1e060e07ddb344548d13ef8808390ff93c3d89)，标签 `v0.2.0`。可查看[评测报告](docs/eval.md)、[演示脚本](#3-分钟演示脚本)和[真实 PR 联调记录](#真实-pr-联调记录)。
 
 ## 定位与边界
 
@@ -30,11 +30,82 @@ PR 医生是一款面向 GitHub 上 Python 仓库的代码评审助手，在开�
 | --- | --- | --- |
 | 0 | 仓库初始化与全局约束 | 已完成 |
 | 1 | 用 fixture 和 mock 跑通本地 CLI 评审闭环 | 已合并 |
-| 2 | 接入真实 GitHub App，在 PR 上发布评审 | 已实现，待验收 |
-| 3 | 完成基准评测、CI、容器部署与演示 | 未开始 |
+| 2 | 接入真实 GitHub App，在 PR 上发布评审 | 已完成，`v0.2.0` |
+| 3 | 完成基准评测、CI、容器部署与演示 | 已实现，待验收 |
 | 4 | 在隔离沙箱中复现指定问题 | 可选，须另行批准 |
 
 每个阶段都需独立验收。详见[路线图](docs/roadmap.md)、[初始设计取舍](docs/design-decisions.md)和[全局约束](AGENTS.md)。
+
+## 评审架构
+
+```mermaid
+flowchart TD
+    GH["GitHub App · Pull request"] -->|原始请求与签名| API["FastAPI · 验签、过滤、去重"]
+    API -->|记录投递| DB[("MySQL · pr_review")]
+    API -->|delivery ID| Q[("Redis · Arq 队列")]
+    Q --> W["Arq worker"]
+    W -->|按 head SHA 获取变更| G["GitHub API"]
+    G -->|文件与 diff| F["Fixture · Python 变更文本"]
+    C["CLI · 本地样本"] --> F
+    F --> S["解析 diff · ruff 和 bandit"]
+    S -->|静态发现| M["行号校验、去重、排序、封顶"]
+    S --> P["组装不可信数据块"]
+    P -->|显式启用或离线回放| L["LLMClient · 结构校验与重试"]
+    L -->|合法发现或降级| M
+    L -->|调用记录| DB
+    M -->|评审与发现| DB
+    DB -->|CLI| J["JSON 结果"]
+    DB -->|仅真实 worker| R["校验版本和评论标记"]
+    R -->|行内评论与汇总| G
+    R -->|回写评论 ID 与发布时间| DB
+```
+
+### 快速验证 Compose 演示环境
+
+需要已运行的 Docker Desktop Linux 引擎。Windows 上从桌面图标启动 Docker Desktop。确认宿主机 8000 端口空闲，第一次构建需要拉取基础镜像并安装依赖。以下命令使用独立容器网络和命名卷，无需本机的 .env、MySQL、Memurai、App 或模型凭据。
+
+```powershell
+docker compose up -d --build
+docker compose ps
+docker compose ps -a migrate
+Invoke-RestMethod http://127.0.0.1:8000/api/v1/health
+docker compose exec -T worker arq --check app.workers.tasks.WorkerSettings
+docker compose exec -T api alembic current
+docker compose exec -T api alembic check
+docker compose exec -T api python -m app.cli review --fixture tests/fixtures/pr_001.json
+```
+
+等待 API、worker、MySQL、Redis 显示 healthy。migrate 是一次性服务，正常结束显示 Exited (0)。健康检查返回 `{"status":"ok"}`，迁移版本应为 `0002_github_app (head)`。若启动失败，先查 `docker compose logs --tail 50 migrate api worker`。
+
+- Compose 只对宿主机开放 `127.0.0.1:8000`，内部使用 `mysql:3306` 和 `redis:6379`，不映射本机数据目录。演示口令仅供隔离的本地示例使用。
+- `COMPOSE_DEMO=true` 时，worker 连接队列并提供心跳，真实 GitHub 和 LLM 客户端关闭。Webhook 固定返回 503，演示中用 CLI 验证评审。真实 PR 联调请切换到下文的本机启动方式。
+- 结束时执行 `docker compose stop`，保留数据库卷。再次运行 `docker compose up -d --build` 可复用已有数据。
+
+### 离线评测与 CI
+
+按下文准备本机虚拟环境后，在项目根运行下列命令。无需建库或启动服务。
+
+```powershell
+.venv\Scripts\python.exe -m tests.eval.benchmark
+```
+
+[评测报告](docs/eval.md)列出总体、各类别的召回率、误报率、P95 延迟、单 PR 模型费用及可核对的漏报和误报。静态工具实际扫描样本。纯 LLM 和混合模式使用[人工模拟响应](tests/eval/replay.jsonl)，测得的回放延迟和召回率不能用来评价真实模型。真实费用和 token 待补。
+
+[CI 工作流](.github/workflows/ci.yml)在拉取请求和推送到 main 时运行。使用 Python 3.13 安装固定依赖，检查依赖一致性，执行 ruff、pytest 和离线评测。测试只使用内存 SQLite 和进程内替身，无需 MySQL、Redis 或任何 App、LLM 密钥。
+
+## 3 分钟演示脚本
+
+**准备**　真实演示需要提前安装 App、迁移本机独立库、启动 MySQL80 与 Memurai，准备有效的 HTTPS 回调和一个尚未提交 PR 的测试分支。测试分支新增一个仅含未使用导入的 Python 文件。保留 LLM 关闭。若已运行 Compose，先执行 `docker compose stop` 释放端口。演示计时不包含首次安装和隧道配置。
+
+| 时间 | 操作 | 核对结果 |
+| --- | --- | --- |
+| 0:00–0:30 | 按[启动服务](#启动服务)在两个终端启动本机 API、Arq worker，访问健康接口，在已核对回调地址的 App 中启用 Webhook | 健康接口 200，worker 连接 Memurai |
+| 0:30–0:55 | 在已安装 App 的仓库从测试分支创建 PR。在 Recent Deliveries 找到 opened 事件并记录时间 | 返回 202，核对当前 head SHA |
+| 0:55–1:40 | 打开 Files changed 和 Conversation，查看行内与汇总评论 | 未使用导入定位到新增行，汇总包含降级、分级数量、耗时及截断数。对照 [PR #2 行内评论](https://github.com/Jnzzz1117/pr-review-agent/pull/2#discussion_r5085596072)和[汇总评论](https://github.com/Jnzzz1117/pr-review-agent/pull/2#issuecomment-8185037535) |
+| 1:40–2:20 | 对同一事件点 Redeliver，刷新评论并运行[核对 SQL](#真实-pr-验收) | 同一 SHA 的评审、发现和两类评论 ID 不变 |
+| 2:20–3:00 | 展示降级标记和[离线评测报告](docs/eval.md)，解释干净对照中的误报和未知费用 | 未启用模型时无调用记录。演示结束暂停临时 Webhook，关闭隧道及服务 |
+
+只有离线环境时，使用上面的 Compose 命令展示服务和 CLI，再打开真实 PR #2 的历史评论及[重投记录](#真实-pr-联调记录)，明确说明这些是已有联调证据。
 
 ## 本地启动与验收
 
@@ -77,7 +148,7 @@ CREATE DATABASE pr_review CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
 .venv\Scripts\python.exe -m app.cli review --fixture tests/fixtures/pr_002.json
 ```
 
-pytest 只用内存 SQLite，拒绝 MySQL 与外部连接。CLI 和 Alembic 只接受本机 MySQL 的独立库。CLI 成功时退出码为 0，stdout 只含一个 JSON 文档，可直接管道到 `ConvertFrom-Json`。结构化日志与错误走 stderr，失败返回非零退出码。
+pytest 只用内存 SQLite，拒绝 MySQL 与外部连接。本机模式下 CLI 和 Alembic 只接受本机 MySQL 的独立库。CLI 成功时退出码为 0，stdout 只含一个 JSON 文档，可直接管道到 `ConvertFrom-Json`。结构化日志与错误走 stderr，失败返回非零退出码。
 
 | 样本 | 默认输出 | 重放行为 |
 | --- | --- | --- |
@@ -264,11 +335,12 @@ FROM pr_review.llm_call_log ORDER BY id DESC LIMIT 10;
 | `app/integrations/` | GitHub App 认证与 API、真实与离线模型客户端 |
 | `app/db/` | 同步数据库连接、ORM 模型与 Alembic 迁移 |
 | `tests/fixtures/`、`tests/unit/` | 可回放的样本与隔离测试 |
-| `docs/` | 路线图与取舍记录 |
+| `tests/eval/` | 离线样本、独立模型回放、评测与报告生成 |
+| `docs/` | 路线图、取舍记录与评测报告 |
 
 ## GitHub 协作规则
 
 - 仅阶段 0 初始提交可直接写入 `main`。后续从最新 `main` 创建 `feat/phase-1-local-loop`、`feat/phase-2-github-app` 或 `feat/phase-3-eval-hardening`，修复使用 `fix/<范围>`。
 - 按 Conventional Commits 小步提交。阶段完成后推送分支并向 `main` 提 PR，附变更摘要、关键改动、实测命令与输出、手动验收步骤、风险和逐项验收清单。
-- 阶段 3 启用 CI，执行 `ruff check` 和 `pytest -q`。CI 未通过不得请求合并。未经确认不得合并或进入下一阶段，禁止强推或重写已推送的主分支历史。
+- CI 在 PR 和推送到 main 时执行。CI 未通过不得请求合并。未经确认不得合并或进入下一阶段，禁止强推或重写已推送的主分支历史。
 - 阶段 1–3 验收合并后依次在 `main` 打带注释的版本标签 `v0.1.0`、`v0.2.0`、`v0.3.0`。

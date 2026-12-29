@@ -24,6 +24,7 @@ class QueueConfig(BaseSettings):
 
 
 class Settings(QueueConfig):
+    compose_demo: bool = False
     database_url: SecretStr
     github_app_id: str = ""
     github_private_key_path: str = ""

@@ -30,6 +30,8 @@ async def _body(request: Request, limit: int) -> bytes:
 async def webhook(request: Request):
     state = request.app.state
     settings = state.settings
+    if settings.compose_demo:
+        raise HTTPException(503, "GitHub is disabled in the Compose demo")
     secret = settings.github_webhook_secret.get_secret_value()
     if not secret:
         raise HTTPException(503, "Webhook secret is not configured")
