@@ -1,0 +1,14 @@
+{
+  "repo_full_name": "example/py-utils",
+  "pr_number": 1,
+  "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "title": "Parse raw values",
+  "files": [
+    {
+      "filename": "src/parser.py",
+      "status": "added",
+      "patch": "@@ -0,0 +1,5 @@\n+import os\n+\n+\n+def parse_value(raw):\n+    return eval(raw)\n",
+      "content": "import os\n\n\ndef parse_value(raw):\n    return eval(raw)\n"
+    }
+  ]
+}
