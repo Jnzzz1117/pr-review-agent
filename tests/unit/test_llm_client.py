@@ -111,3 +111,10 @@ def test_no_usage_no_estimate(model, session, clean):
     log = session.scalars(select(LLMCallLog)).one()
     assert log.ok and log.prompt_tokens is None and log.completion_tokens is None
     assert log.estimated_cost is None
+
+
+def test_input_budget_exhaustion_prevents_request(model, session, clean):
+    model.llm_max_cost_per_pr = Decimal("0.00000001")
+    transport = httpx.MockTransport(lambda req: pytest.fail("budget must prevent request"))
+    result = review(clean, model, session, OpenAICompatibleClient(model, transport=transport))
+    assert result["degraded"]

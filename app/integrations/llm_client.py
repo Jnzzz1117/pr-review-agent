@@ -80,6 +80,13 @@ class OpenAICompatibleClient:
         input_price = settings.llm_input_cost_per_1m_tokens
         output_price = settings.llm_output_cost_per_1m_tokens
         limit = settings.llm_max_output_tokens
+        # Reserve one token per UTF-8 byte plus framing before limiting generation.
+        # Only provider-reported usage is recorded after a call.
+        if input_price:
+            reserve = len(prompt.system.encode()) + len(prompt.user.encode()) + 64
+            budget -= reserve * input_price / 1_000_000
+            if budget <= 0:
+                raise ValueError("Insufficient input budget")
         if output_price:
             limit = min(limit, int(budget * 1_000_000 / output_price))
             if limit < 1:
