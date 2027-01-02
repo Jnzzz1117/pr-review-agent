@@ -1,0 +1,7 @@
+import time
+
+
+def last(items):
+    print("sleeping", flush=True)
+    time.sleep(60)
+    return items[-1]
