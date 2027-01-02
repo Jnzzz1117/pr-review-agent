@@ -34,7 +34,7 @@
 
 ## 阶段 3 · 评测与工程化
 
-**状态**　已实现，待验收。见[评测报告](eval.md)、[工作流](../.github/workflows/ci.yml)、[Compose 启动说明](../README.md#快速验证-compose-演示环境)和[演示脚本](../README.md#3-分钟演示脚本)。本轮模型使用人工离线回放，真实模型效果、用量与费用待授权后补测。
+**状态**　已完成。[PR #4](https://github.com/Jnzzz1117/pr-review-agent/pull/4) 合并提交 `c2165c6`，标签 `v0.3.0`。见[评测报告](eval.md)、[工作流](../.github/workflows/ci.yml)、[Compose 启动说明](../README.md#快速验证-compose-演示环境)和[演示脚本](../README.md#3-分钟演示脚本)。本轮模型使用人工离线回放，真实模型效果、用量与费用待授权后补测。
 
 **目标**　量化混合评审相对单独使用静态检查或模型的效果，并提供可重复的验证、部署和演示流程。
 
@@ -48,6 +48,8 @@
 - `docker compose up -d --build` 可启动服务，健康检查可访问。README 包含架构图、3 分钟演示脚本和真实 PR 评论截图或链接。
 
 ## 阶段 4 · 可选沙箱复现
+
+**状态**　已实现，待验收。独立命令默认关闭，需显式指定受控用例和 `--enable`。见[用法](../README.md#可选沙箱复现)、[隔离验证](sandbox-verification.md)及[三态实验](sandbox-experiments.md)。
 
 **目标**　仅在另行批准后，评估能否在隔离环境中复现指定发现，记录复现证据和局限。
 

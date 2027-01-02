@@ -2,7 +2,7 @@
 
 PR 医生是一款面向 GitHub 上 Python 仓库的代码评审助手，在开发者提交 PR 后结合静态检查与大模型分析，把可定位的问题和建议直接发到变更行，并在 PR 中汇总评审结果。
 
-**当前状态**　阶段 3 已实现，待验收。阶段 2 已完成，合并提交 [5d1e060](https://github.com/Jnzzz1117/pr-review-agent/commit/5d1e060e07ddb344548d13ef8808390ff93c3d89)，标签 `v0.2.0`。可查看[评测报告](docs/eval.md)、[演示脚本](#3-分钟演示脚本)和[真实 PR 联调记录](#真实-pr-联调记录)。
+**当前状态**　阶段 4 已实现，待验收。阶段 3 已完成，合并提交 [c2165c6](https://github.com/Jnzzz1117/pr-review-agent/commit/c2165c6d5586642e7d663b03b1ddf6c86ceb810d)，标签 `v0.3.0`。阶段 2 已完成，合并提交 [5d1e060](https://github.com/Jnzzz1117/pr-review-agent/commit/5d1e060e07ddb344548d13ef8808390ff93c3d89)，标签 `v0.2.0`。可查看[评测报告](docs/eval.md)、[演示脚本](#3-分钟演示脚本)和[真实 PR 联调记录](#真实-pr-联调记录)。
 
 ## 定位与边界
 
@@ -31,8 +31,8 @@ PR 医生是一款面向 GitHub 上 Python 仓库的代码评审助手，在开�
 | 0 | 仓库初始化与全局约束 | 已完成 |
 | 1 | 用 fixture 和 mock 跑通本地 CLI 评审闭环 | 已合并 |
 | 2 | 接入真实 GitHub App，在 PR 上发布评审 | 已完成，`v0.2.0` |
-| 3 | 完成基准评测、CI、容器部署与演示 | 已实现，待验收 |
-| 4 | 在隔离沙箱中复现指定问题 | 可选，须另行批准 |
+| 3 | 完成基准评测、CI、容器部署与演示 | 已完成，`v0.3.0` |
+| 4 | [可选沙箱复现](#可选沙箱复现) | 已实现，待验收 |
 
 每个阶段都需独立验收。详见[路线图](docs/roadmap.md)、[初始设计取舍](docs/design-decisions.md)和[全局约束](AGENTS.md)。
 
@@ -92,6 +92,31 @@ docker compose exec -T api python -m app.cli review --fixture tests/fixtures/pr_
 [评测报告](docs/eval.md)列出总体、各类别的召回率、误报率、P95 延迟、单 PR 模型费用及可核对的漏报和误报。静态工具实际扫描样本。纯 LLM 和混合模式使用[人工模拟响应](tests/eval/replay.jsonl)，测得的回放延迟和召回率不能用来评价真实模型。真实费用和 token 待补。
 
 [CI 工作流](.github/workflows/ci.yml)在拉取请求和推送到 main 时运行。使用 Python 3.13 安装固定依赖，检查依赖一致性，执行 ruff、pytest 和离线评测。测试只使用内存 SQLite 和进程内替身，无需 MySQL、Redis 或任何 App、LLM 密钥。
+
+## 可选沙箱复现
+
+阶段 4 提供独立的手动实验。默认关闭。常规 CLI、Webhook、Arq worker、Compose 和 CI 都不会启动沙箱。它只接受仓库内固定的末项越界样本与两个对照，不接受外部路径、任意命令、PR 内容或模型生成的脚本。
+
+在 Windows 上从桌面图标启动 Docker Desktop，切到 Linux 容器并等待引擎就绪。使用项目 Python 3.13 环境，在可信版本的项目根执行下列命令。构建只从标准输入接收 Dockerfile，首次构建可能需要获取固定摘要的 Python 基础镜像。
+
+```powershell
+docker version
+Get-Content -Raw Dockerfile.sandbox | docker build --network=none -t pr-doctor-sandbox:1 -
+.venv\Scripts\python.exe -m app.sandbox verify --enable
+docker ps -a --filter label=pr-doctor.sandbox
+```
+
+`verify` 会顺序验证错误摘要拒绝、缺陷、正常对照和超时清理。所有预期行为都得到确认时返回 `passed=true`。单独运行时将 `verify` 换成下表中的用例名。
+
+| 用例 | 预期证据 | JSON 状态 | CLI 退出码 |
+| --- | --- | --- | --- |
+| `last` | 第 2 行 IndexError | `reproduced` | 0 |
+| `control` | 取到末项 7 | `not_reproduced` | 0 |
+| `timeout` | 睡眠超出 2 秒，终止容器 | `unverifiable` | 2 |
+
+缺少 `--enable`、引擎、专用镜像或隔离证明时均拒绝复现。正常用例的探针上限为 4 秒。容器使用非 root 身份、只读源码与根文件系统、无网络、受限 tmpfs 和资源上限。若看到 `cleanup_unconfirmed`，先恢复引擎并用上面的过滤命令检查残留。不要把这套受控验证用于任意不可信代码。
+
+详见[隔离验证记录](docs/sandbox-verification.md)和[复现实验记录](docs/sandbox-experiments.md)。
 
 ## 3 分钟演示脚本
 
@@ -336,11 +361,12 @@ FROM pr_review.llm_call_log ORDER BY id DESC LIMIT 10;
 | `app/db/` | 同步数据库连接、ORM 模型与 Alembic 迁移 |
 | `tests/fixtures/`、`tests/unit/` | 可回放的样本与隔离测试 |
 | `tests/eval/` | 离线样本、独立模型回放、评测与报告生成 |
-| `docs/` | 路线图、取舍记录与评测报告 |
+| `app/sandbox/`、`sandbox/` | 独立 Docker 控制器、受信任探针和受控样本 |
+| `docs/` | 路线图、取舍记录、评测与沙箱实验报告 |
 
 ## GitHub 协作规则
 
-- 仅阶段 0 初始提交可直接写入 `main`。后续从最新 `main` 创建 `feat/phase-1-local-loop`、`feat/phase-2-github-app` 或 `feat/phase-3-eval-hardening`，修复使用 `fix/<范围>`。
+- 仅阶段 0 初始提交可直接写入 `main`。后续从最新 `main` 创建 `feat/phase-1-local-loop`、`feat/phase-2-github-app`、`feat/phase-3-eval-hardening` 或 `feat/phase-4-sandbox-repro`，修复使用 `fix/<范围>`。
 - 按 Conventional Commits 小步提交。阶段完成后推送分支并向 `main` 提 PR，附变更摘要、关键改动、实测命令与输出、手动验收步骤、风险和逐项验收清单。
 - CI 在 PR 和推送到 main 时执行。CI 未通过不得请求合并。未经确认不得合并或进入下一阶段，禁止强推或重写已推送的主分支历史。
 - 阶段 1–3 验收合并后依次在 `main` 打带注释的版本标签 `v0.1.0`、`v0.2.0`、`v0.3.0`。
